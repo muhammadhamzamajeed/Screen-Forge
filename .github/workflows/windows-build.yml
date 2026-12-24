@@ -1,0 +1,60 @@
+name: Windows Desktop Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check & lint
+        run: npm run lint
+
+      - name: Run automated unit tests
+        run: npx tsx --test tests/screenforge.test.ts
+
+      - name: Build renderer bundle
+        run: npm run build
+
+      - name: Install Electron packaging tools
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm install --no-save electron electron-builder
+
+      - name: Compile Electron main & preload
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npx tsc -p tsconfig.electron.json
+
+      - name: Build Windows x64 installers
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Upload installer artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenForge-Windows-x64
+          path: release/*.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe
+          generate_release_notes: true
