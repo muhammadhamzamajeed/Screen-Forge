@@ -1,108 +1,130 @@
-name: Build & Release All Platforms
+name: ScreenForge Windows x64 Build & Release
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches:
+      - main
+    tags:
+      - 'v*'
   pull_request:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
     inputs:
-      tag:
+      release_tag:
         description: 'Release tag to publish (e.g. v1.0.0)'
         required: false
         default: 'v1.0.0'
+        type: string
+      draft:
+        description: 'Publish GitHub Release as a draft'
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: 'Mark GitHub Release as a prerelease'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
+concurrency:
+  group: windows-release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
-  verify:
-    runs-on: ubuntu-latest
+  build-and-release-win-x64:
+    name: Build, Package & Release (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          node-version: 22
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
           cache: npm
+
       - name: Install dependencies
         run: npm ci
-      - name: Type-check & lint
+
+      - name: Type-check & lint renderer
         run: npm run lint
+
       - name: Run automated unit tests
         run: npm test
-      - name: Build web bundle
-        run: npm run build
-      - name: Package web archive
-        run: |
-          mkdir -p release
-          tar -czf release/ScreenForge-web-dist.tar.gz -C dist .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ScreenForge-web
-          path: release/ScreenForge-web-dist.tar.gz
 
-  package-desktop:
-    needs: verify
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: win
-            flag: --win --x64
-            artifacts: release/*.exe
-          - os: macos-latest
-            platform: mac
-            flag: --mac
-            artifacts: |
-              release/*.dmg
-              release/*.zip
-          - os: ubuntu-latest
-            platform: linux
-            flag: --linux --x64
-            artifacts: |
-              release/*.AppImage
-              release/*.deb
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Install Electron packaging tools
+      - name: Build production web renderer
+        run: npm run build
+
+      - name: Install Electron & Electron Builder
+        if: github.event_name != 'pull_request'
         run: npm install --no-save electron electron-builder
-      - name: Build renderer and Electron main
+
+      - name: Type-check & compile Electron main and preload
+        if: github.event_name != 'pull_request'
+        run: npm run build:electron
+
+      - name: Package Windows x64 NSIS & Portable installers
+        if: github.event_name != 'pull_request'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.WIN_CSC_LINK != '' && 'true' || 'false' }}
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Generate SHA-256 checksums
+        if: github.event_name != 'pull_request'
+        shell: pwsh
         run: |
-          npm run build
-          npm run build:electron
-      - name: Package ${{ matrix.platform }} installers
-        run: npx electron-builder ${{ matrix.flag }} --publish never
-      - name: Upload ${{ matrix.platform }} artifacts
+          if (-not (Test-Path "release")) {
+            throw "release directory was not created by electron-builder."
+          }
+          $files = Get-ChildItem -Path "release" -File | Where-Object { $_.Extension -in ".exe", ".blockmap" }
+          if ($files.Count -eq 0) {
+            throw "No Windows installer artifacts found in release/."
+          }
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Path "release/SHA256SUMS.txt" -Encoding ascii
+          Get-Content "release/SHA256SUMS.txt"
+
+      - name: Upload Windows x64 installer artifacts
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: ScreenForge-${{ matrix.platform }}
-          path: ${{ matrix.artifacts }}
+          name: ScreenForge-Windows-x64-${{ github.run_number }}
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
 
-  publish-release:
-    needs: [verify, package-desktop]
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: release-artifacts
-          merge-multiple: true
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          name: ScreenForge ${{ inputs.tag || github.ref_name }}
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          name: ScreenForge ${{ inputs.release_tag || github.ref_name }}
+          draft: ${{ inputs.draft || false }}
+          prerelease: ${{ inputs.prerelease || false }}
           body_path: RELEASE_NOTES_v1.0.0.md
-          files: release-artifacts/*
           generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release/*.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
