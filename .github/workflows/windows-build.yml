@@ -1,4 +1,4 @@
-name: Windows Desktop Build & Release
+name: Build & Release All Platforms
 
 on:
   push:
@@ -6,55 +6,103 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
 
 permissions:
   contents: write
 
 jobs:
-  verify-and-build:
-    runs-on: windows-latest
+  verify:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
       - name: Type-check & lint
         run: npm run lint
-
       - name: Run automated unit tests
-        run: npx tsx --test tests/screenforge.test.ts
-
-      - name: Build renderer bundle
+        run: npm test
+      - name: Build web bundle
         run: npm run build
+      - name: Package web archive
+        run: |
+          mkdir -p release
+          tar -czf release/ScreenForge-web-dist.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScreenForge-web
+          path: release/ScreenForge-web-dist.tar.gz
 
+  package-desktop:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            flag: --win --x64
+            artifacts: release/*.exe
+          - os: macos-latest
+            platform: mac
+            flag: --mac
+            artifacts: |
+              release/*.dmg
+              release/*.zip
+          - os: ubuntu-latest
+            platform: linux
+            flag: --linux --x64
+            artifacts: |
+              release/*.AppImage
+              release/*.deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
       - name: Install Electron packaging tools
-        if: startsWith(github.ref, 'refs/tags/v')
         run: npm install --no-save electron electron-builder
-
-      - name: Compile Electron main & preload
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: npx tsc -p tsconfig.electron.json
-
-      - name: Build Windows x64 installers
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: npx electron-builder --win --x64 --publish never
-
-      - name: Upload installer artifacts
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Build renderer and Electron main
+        run: |
+          npm run build
+          npm run build:electron
+      - name: Package ${{ matrix.platform }} installers
+        run: npx electron-builder ${{ matrix.flag }} --publish never
+      - name: Upload ${{ matrix.platform }} artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ScreenForge-Windows-x64
-          path: release/*.exe
+          name: ScreenForge-${{ matrix.platform }}
+          path: ${{ matrix.artifacts }}
 
+  publish-release:
+    needs: [verify, package-desktop]
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: release/*.exe
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: ScreenForge ${{ inputs.tag || github.ref_name }}
+          body_path: RELEASE_NOTES_v1.0.0.md
+          files: release-artifacts/*
           generate_release_notes: true

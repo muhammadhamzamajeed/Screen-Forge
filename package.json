@@ -1,14 +1,22 @@
 {
-  "name": "react-example",
+  "name": "screenforge",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Cross-platform desktop customization suite with floating Aura Orb overlay, clock studio, widgets, live wallpapers, and themes.",
   "type": "module",
+  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
+    "build:electron": "tsc -p tsconfig.electron.json && node -e \"require('fs').writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'}))\"",
+    "dist:win": "npm run build && npm run build:electron && electron-builder --win --x64 --publish never",
+    "dist:mac": "npm run build && npm run build:electron && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && npm run build:electron && electron-builder --linux --publish never",
+    "dist:all": "npm run build && npm run build:electron && electron-builder --win --mac --linux --publish never",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "clean": "rm -rf dist dist-electron release server.js",
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/screenforge.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
