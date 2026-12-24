@@ -24,12 +24,12 @@ import type {
 } from '../types/screenforge';
 
 export const WALLPAPER_ASSETS = {
-  ocean: '/src/assets/images/wallpaper_ocean_obsidian_1798130128044.jpg',
-  sunset: '/src/assets/images/wallpaper_sunset_horizon_1798130127954.jpg',
-  space: '/src/assets/images/wallpaper_space_nebula_1798130127600.jpg',
-  nature: '/src/assets/images/wallpaper_nature_mist_1798130130052.jpg',
-  minimalArch: '/src/assets/images/wallpaper_minimal_arch_1798130127625.jpg',
-  auroraPeaks: '/src/assets/images/wallpaper_aurora_peaks_1798130127018.jpg',
+  ocean: './src/assets/images/wallpaper_ocean_obsidian_1798130128044.jpg',
+  sunset: './src/assets/images/wallpaper_sunset_horizon_1798130127954.jpg',
+  space: './src/assets/images/wallpaper_space_nebula_1798130127600.jpg',
+  nature: './src/assets/images/wallpaper_nature_mist_1798130130052.jpg',
+  minimalArch: './src/assets/images/wallpaper_minimal_arch_1798130127625.jpg',
+  auroraPeaks: './src/assets/images/wallpaper_aurora_peaks_1798130127018.jpg',
 } as const;
 
 export const ORB_ANIMATION_LIBRARY: {

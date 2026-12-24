@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "build:electron": "tsc -p tsconfig.electron.json && node -e \"require('fs').writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'}))\"",
+    "build:electron": "tsc -p tsconfig.electron.json && node -e \"const fs=require('fs');fs.mkdirSync('dist-electron',{recursive:true});fs.writeFileSync('dist-electron/package.json',JSON.stringify({type:'commonjs'}))\"",
     "dist:win": "npm run build && npm run build:electron && electron-builder --win --x64 --publish never",
     "dist:mac": "npm run build && npm run build:electron && electron-builder --mac --publish never",
     "dist:linux": "npm run build && npm run build:electron && electron-builder --linux --publish never",

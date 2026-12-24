@@ -50,10 +50,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        shell: pwsh
+        run: |
+          if (Test-Path "package-lock.json") {
+            npm ci --legacy-peer-deps
+          } else {
+            npm install --legacy-peer-deps
+          }
 
       - name: Type-check & lint renderer
         run: npm run lint
@@ -66,7 +71,7 @@ jobs:
 
       - name: Install Electron & Electron Builder
         if: github.event_name != 'pull_request'
-        run: npm install --no-save electron electron-builder
+        run: npm install --no-save --legacy-peer-deps electron electron-builder
 
       - name: Type-check & compile Electron main and preload
         if: github.event_name != 'pull_request'
@@ -74,12 +79,22 @@ jobs:
 
       - name: Package Windows x64 NSIS & Portable installers
         if: github.event_name != 'pull_request'
+        shell: pwsh
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.WIN_CSC_LINK != '' && 'true' || 'false' }}
-          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --x64 --publish never
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) {
+            $env:CSC_IDENTITY_AUTO_DISCOVERY = "true"
+            $env:CSC_LINK = $env:WIN_CSC_LINK
+            $env:CSC_KEY_PASSWORD = $env:WIN_CSC_KEY_PASSWORD
+          } else {
+            $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
+            Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue
+            Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
+          }
+          npx electron-builder --win --x64 --publish never
 
       - name: Generate SHA-256 checksums
         if: github.event_name != 'pull_request'
@@ -107,7 +122,6 @@ jobs:
           path: |
             release/*.exe
             release/*.blockmap
-            release/latest.yml
             release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

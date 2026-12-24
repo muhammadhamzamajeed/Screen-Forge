@@ -59,7 +59,7 @@ export function sanitizeColor(value: unknown, fallback: string): string {
 export function isSafeMediaUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('/src/assets/')) return true;
+  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('./src/assets/')) return true;
   if (trimmed.startsWith('live://')) return true;
   if (trimmed.startsWith('blob:')) return true;
   if (trimmed.startsWith('data:image/') && !trimmed.toLowerCase().startsWith('data:image/svg+xml')) {
