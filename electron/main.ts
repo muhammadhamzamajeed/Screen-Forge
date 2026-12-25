@@ -6,11 +6,19 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, screen, Tray } from 'electron';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { validateClickThroughPayload, validateOrbOverlayPayload } from './ipc-validation';
+import {
+  isPlainObject,
+  validateClickThroughPayload,
+  validateClocksPayload,
+  validateOrbOverlayPayload,
+  validateWallpaperPayload,
+  validateWidgetsPayload,
+} from './ipc-validation';
 import { OverlayManager } from './overlay-manager';
 import { AtomicJsonStore } from './persistence';
 import {
   applyOverlaySecurity,
+  applyWindowsWallpaper,
   configureWindowsLoginStartup,
   getConnectedDisplays,
   readOsMetricsSnapshot,
@@ -26,6 +34,7 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let overlayManager: OverlayManager | null = null;
 let store: AtomicJsonStore | null = null;
+let isQuitting = false;
 
 function createMainWindow(): void {
   mainWindow = new BrowserWindow({
@@ -47,6 +56,14 @@ function createMainWindow(): void {
   applyOverlaySecurity(mainWindow);
   mainWindow.loadURL(rendererUrl).catch(() => undefined);
 
+  mainWindow.on('close', (e) => {
+    // Keep desktop overlays alive in background if tray is active
+    if (!isQuitting && tray) {
+      e.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -64,14 +81,25 @@ function registerIpcHandlers(): void {
     overlayManager?.syncOrb(clean);
   });
 
-  ipcMain.handle('screenforge:sync-clocks', () => {
-    // Dedicated clock overlay window sync hook
-    return true;
+  ipcMain.handle('screenforge:sync-clocks', (_event, raw: unknown) => {
+    const clean = validateClocksPayload(raw);
+    overlayManager?.syncClocks(clean);
   });
 
-  ipcMain.handle('screenforge:sync-widgets', () => {
-    // Dedicated widget overlay window sync hook
-    return true;
+  ipcMain.handle('screenforge:sync-widgets', (_event, raw: unknown) => {
+    const clean = validateWidgetsPayload(raw);
+    overlayManager?.syncWidgets(clean);
+  });
+
+  ipcMain.handle('screenforge:sync-animation', (_event, raw: unknown) => {
+    if (!isPlainObject(raw)) return;
+    overlayManager?.syncAnimation(raw);
+  });
+
+  ipcMain.handle('screenforge:apply-wallpaper', async (_event, raw: unknown) => {
+    const clean = validateWallpaperPayload(raw);
+    if (!clean) return { ok: false, message: 'Invalid wallpaper payload.' };
+    return applyWindowsWallpaper(clean);
   });
 
   ipcMain.handle('screenforge:set-click-through', (_event, raw: unknown) => {
@@ -113,6 +141,7 @@ if (!singleLock) {
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
   });
@@ -133,7 +162,13 @@ if (!singleLock) {
         { label: 'Emergency Hide Overlays', click: () => overlayManager?.setEmergencyHidden(true) },
         { label: 'Restore Overlays', click: () => overlayManager?.setEmergencyHidden(false) },
         { type: 'separator' },
-        { label: 'Quit', click: () => app.quit() },
+        {
+          label: 'Quit ScreenForge',
+          click: () => {
+            isQuitting = true;
+            app.quit();
+          },
+        },
       ]);
       tray = new Tray(path.join(__dirname, '..', 'build', 'icon.ico'));
       tray.setToolTip('ScreenForge');
@@ -143,13 +178,17 @@ if (!singleLock) {
     }
   });
 
+  app.on('before-quit', () => {
+    isQuitting = true;
+  });
+
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
     overlayManager?.destroyAll();
   });
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
+    if (process.platform !== 'darwin' && !tray) {
       app.quit();
     }
   });

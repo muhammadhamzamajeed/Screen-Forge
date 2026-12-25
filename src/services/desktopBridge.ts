@@ -4,12 +4,18 @@
  */
 
 import type {
+  AnimationConfig,
   AuraOrbConfig,
   ClockConfig,
   MonitorInfo,
   SystemMetricsSnapshot,
   WidgetConfig,
 } from '../types/screenforge';
+
+export interface NativeWallpaperResult {
+  ok: boolean;
+  message: string;
+}
 
 export interface ElectronScreenForgeAPI {
   isElectron: true;
@@ -18,6 +24,8 @@ export interface ElectronScreenForgeAPI {
   syncOrbOverlay: (config: AuraOrbConfig) => Promise<void>;
   syncClocksOverlay: (clocks: ClockConfig[]) => Promise<void>;
   syncWidgetsOverlay: (widgets: WidgetConfig[]) => Promise<void>;
+  syncAnimationOverlay: (animation: AnimationConfig) => Promise<void>;
+  applyDesktopWallpaper: (payload: { kind: string; src: string; name: string }) => Promise<NativeWallpaperResult>;
   setClickThrough: (target: 'orb' | 'clocks' | 'widgets', enabled: boolean) => Promise<void>;
   emergencyHideAll: (hidden: boolean) => Promise<void>;
   setSafeMode: (enabled: boolean) => Promise<void>;
@@ -25,6 +33,10 @@ export interface ElectronScreenForgeAPI {
   getSavedState: () => Promise<unknown | null>;
   saveState: (state: unknown) => Promise<boolean>;
   onShortcut: (cb: (action: 'toggle-orb' | 'emergency-hide' | 'toggle-quick-panel') => void) => () => void;
+  onOrbState: (cb: (config: AuraOrbConfig) => void) => () => void;
+  onClocksState: (cb: (clocks: ClockConfig[]) => void) => () => void;
+  onWidgetsState: (cb: (widgets: WidgetConfig[]) => void) => () => void;
+  onAnimationState: (cb: (animation: AnimationConfig) => void) => () => void;
 }
 
 declare global {
@@ -182,6 +194,32 @@ export function syncClocksToDesktop(clocks: ClockConfig[]): void {
 
 export function syncWidgetsToDesktop(widgets: WidgetConfig[]): void {
   getElectronAPI()?.syncWidgetsOverlay(widgets).catch(() => undefined);
+}
+
+export function syncAnimationToDesktop(animation: AnimationConfig): void {
+  getElectronAPI()?.syncAnimationOverlay(animation).catch(() => undefined);
+}
+
+export async function applyDesktopWallpaperNative(payload: {
+  kind: string;
+  src: string;
+  name: string;
+}): Promise<NativeWallpaperResult> {
+  const api = getElectronAPI();
+  if (!api) {
+    return {
+      ok: false,
+      message: 'Native Windows desktop wallpaper requires the ScreenForge Windows desktop app (.exe).',
+    };
+  }
+  try {
+    return await api.applyDesktopWallpaper(payload);
+  } catch {
+    return {
+      ok: false,
+      message: 'Failed to communicate with the Windows wallpaper helper.',
+    };
+  }
 }
 
 export function syncEmergencyHide(hidden: boolean): void {

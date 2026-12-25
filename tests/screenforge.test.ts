@@ -15,7 +15,13 @@ import {
   sanitizeThemePayload,
 } from '../src/services/schemaValidation';
 import { duplicateTheme, exportThemeJson, importThemeJson } from '../src/services/themeEngine';
-import { validateClickThroughPayload, validateOrbOverlayPayload } from '../electron/ipc-validation';
+import {
+  validateClickThroughPayload,
+  validateClocksPayload,
+  validateOrbOverlayPayload,
+  validateWallpaperPayload,
+  validateWidgetsPayload,
+} from '../electron/ipc-validation';
 
 test('Orb settings patch validation clamps bounds and filters invalid colors', () => {
   const clean = sanitizeOrbPatch({
@@ -123,14 +129,53 @@ test('Opt-in automation scheduler triggers once per minute key', () => {
   assert.equal(due[0].rule.id, 'r1');
 });
 
-test('Electron IPC validators reject invalid overlay targets and clamp orb geometry', () => {
+test('Electron IPC validators preserve orb visuals and validate clocks, widgets, and wallpaper payloads', () => {
   assert.equal(validateClickThroughPayload({ target: 'shell', enabled: true }), null);
   assert.deepEqual(validateClickThroughPayload({ target: 'orb', enabled: true }), { target: 'orb', enabled: true });
 
-  const orb = validateOrbOverlayPayload({ enabled: true, visible: true, width: 5000, height: 20, x: -5, y: 120 });
+  const orb = validateOrbOverlayPayload({
+    enabled: true,
+    visible: true,
+    width: 5000,
+    height: 20,
+    x: -5,
+    y: 120,
+    animation: 'galaxy-orbit',
+    colors: ['#38BDF8', '#A855F7', 'invalid-color'],
+    glowIntensity: 0.85,
+    particles: true,
+    rotatingRings: true,
+  });
   assert.ok(orb);
   assert.equal(orb.width, 640);
   assert.equal(orb.height, 60);
   assert.equal(orb.x, 0);
   assert.equal(orb.y, 92);
+  assert.equal(orb.animation, 'galaxy-orbit');
+  assert.deepEqual(orb.colors, ['#38BDF8', '#A855F7']);
+  assert.equal(orb.glowIntensity, 0.85);
+  assert.equal(orb.particles, true);
+  assert.equal(orb.rotatingRings, true);
+
+  const clocks = validateClocksPayload([
+    { id: 'c1', enabled: true, style: 'cyberpunk', fontSize: 500, x: -10, y: 15, color: '#38BDF8' },
+  ]);
+  assert.equal(clocks.length, 1);
+  assert.equal(clocks[0].style, 'cyberpunk');
+  assert.equal(clocks[0].fontSize, 140);
+  assert.equal(clocks[0].x, 0);
+
+  const widgets = validateWidgetsPayload([
+    { id: 'w1', type: 'weather', enabled: true, width: 999, height: 50 },
+    { id: 'w2', type: 'not-a-widget', enabled: true },
+  ]);
+  assert.equal(widgets.length, 1);
+  assert.equal(widgets[0].width, 560);
+  assert.equal(widgets[0].height, 130);
+
+  assert.equal(validateWallpaperPayload({ kind: 'image', src: '   ' }), null);
+  assert.deepEqual(
+    validateWallpaperPayload({ kind: 'image', src: './src/assets/images/test.jpg', name: 'Ocean' }),
+    { kind: 'image', src: './src/assets/images/test.jpg', name: 'Ocean' }
+  );
 });

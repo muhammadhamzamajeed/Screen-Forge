@@ -11,9 +11,12 @@ import {
   WIDGET_CATALOG,
 } from '../data/presets';
 import {
+  applyDesktopWallpaperNative,
   getElectronAPI,
+  type NativeWallpaperResult,
   readMonitors,
   readSystemMetrics,
+  syncAnimationToDesktop,
   syncClocksToDesktop,
   syncEmergencyHide,
   syncOrbToDesktop,
@@ -101,6 +104,7 @@ interface ScreenForgeContextValue {
   updateWallpaper: (id: string, patch: Partial<WallpaperItem>) => void;
   deleteWallpaper: (id: string) => void;
   setActiveWallpaper: (id: string, monitorId?: string) => void;
+  applyWallpaperToWindowsDesktop: (wallpaper?: WallpaperItem) => Promise<NativeWallpaperResult>;
   updateWallpaperSettings: (patch: Partial<WallpaperSettings>) => void;
   applyTheme: (themeId: string) => void;
   saveCustomTheme: (theme: ScreenForgeTheme) => void;
@@ -131,7 +135,16 @@ interface ScreenForgeContextValue {
 
 const ScreenForgeContext = createContext<ScreenForgeContextValue | null>(null);
 
-export function ScreenForgeProvider({ children }: { children: React.ReactNode }) {
+export function ScreenForgeProvider({
+  children,
+  disableDesktopSync = false,
+}: {
+  children: React.ReactNode;
+  disableDesktopSync?: boolean;
+}) {
+  const isOverlayWindow =
+    disableDesktopSync ||
+    (typeof window !== 'undefined' && window.location.hash.startsWith('#overlay-'));
   const initial = useMemo(() => loadPersistedState(), []);
   const [state, setState] = useState<ScreenForgeState>(initial.state);
   const [recoveredNotice, setRecoveredNotice] = useState(initial.recovered);
@@ -181,8 +194,9 @@ export function ScreenForgeProvider({ children }: { children: React.ReactNode })
     }
   }, [activeTheme, state.animation.enabled, state.animation.easing, state.animation.reducedMotion, state.animation.transitionDurationMs]);
 
-  // Debounced persistence
+  // Debounced persistence (skipped in transparent overlay windows to avoid clobbering main state)
   useEffect(() => {
+    if (isOverlayWindow) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
       savePersistedState(state);
@@ -190,32 +204,43 @@ export function ScreenForgeProvider({ children }: { children: React.ReactNode })
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [state]);
+  }, [isOverlayWindow, state]);
 
-  // Sync Electron desktop overlays when running in Electron
+  // Sync Electron desktop overlays when running in the main dashboard window
   useEffect(() => {
+    if (isOverlayWindow) return;
+    syncAnimationToDesktop(state.animation);
+  }, [isOverlayWindow, state.animation]);
+
+  useEffect(() => {
+    if (isOverlayWindow) return;
     syncOrbToDesktop(state.orb);
-  }, [state.orb]);
+  }, [isOverlayWindow, state.orb]);
 
   useEffect(() => {
+    if (isOverlayWindow) return;
     syncClocksToDesktop(state.clocks);
-  }, [state.clocks]);
+  }, [isOverlayWindow, state.clocks]);
 
   useEffect(() => {
+    if (isOverlayWindow) return;
     syncWidgetsToDesktop(state.widgets);
-  }, [state.widgets]);
+  }, [isOverlayWindow, state.widgets]);
 
   useEffect(() => {
+    if (isOverlayWindow) return;
     syncEmergencyHide(state.emergencyHidden);
-  }, [state.emergencyHidden]);
+  }, [isOverlayWindow, state.emergencyHidden]);
 
   useEffect(() => {
+    if (isOverlayWindow) return;
     syncSafeMode(state.settings.safeMode);
-  }, [state.settings.safeMode]);
+  }, [isOverlayWindow, state.settings.safeMode]);
 
   useEffect(() => {
+    if (isOverlayWindow) return;
     syncStartWithWindows(state.settings.startWithWindows);
-  }, [state.settings.startWithWindows]);
+  }, [isOverlayWindow, state.settings.startWithWindows]);
 
   const refreshMetrics = useCallback(async () => {
     const snap = await readSystemMetrics();
@@ -731,7 +756,25 @@ export function ScreenForgeProvider({ children }: { children: React.ReactNode })
     });
   }, []);
 
+  const applyWallpaperToWindowsDesktop = useCallback(
+    async (target?: WallpaperItem): Promise<NativeWallpaperResult> => {
+      const wp = target ?? activeWallpaper;
+      const result = await applyDesktopWallpaperNative({
+        kind: wp.kind,
+        src: wp.src,
+        name: wp.name,
+      });
+      setState((prev) => ({
+        ...prev,
+        activityLog: appendLog(prev.activityLog, 'Wallpapers', result.message),
+      }));
+      return result;
+    },
+    [activeWallpaper]
+  );
+
   const setActiveWallpaper = useCallback((id: string, monitorId?: string) => {
+    const wpSnapshot = state.wallpapers.find((w) => w.id === id);
     setState((prev) => {
       const wp = prev.wallpapers.find((w) => w.id === id);
       if (!wp) return prev;
@@ -749,7 +792,20 @@ export function ScreenForgeProvider({ children }: { children: React.ReactNode })
         activityLog: appendLog(prev.activityLog, 'Wallpapers', `Set wallpaper to "${wp.name}".`),
       };
     });
-  }, []);
+
+    if (wpSnapshot && wpSnapshot.kind === 'image' && getElectronAPI() && !isOverlayWindow) {
+      applyDesktopWallpaperNative({
+        kind: wpSnapshot.kind,
+        src: wpSnapshot.src,
+        name: wpSnapshot.name,
+      }).then((result) => {
+        setState((prev) => ({
+          ...prev,
+          activityLog: appendLog(prev.activityLog, 'Wallpapers', result.message),
+        }));
+      }).catch(() => undefined);
+    }
+  }, [isOverlayWindow, state.wallpapers]);
 
   const updateWallpaperSettings = useCallback((patch: Partial<WallpaperSettings>) => {
     setState((prev) => ({
@@ -1055,6 +1111,7 @@ export function ScreenForgeProvider({ children }: { children: React.ReactNode })
       updateWallpaper,
       deleteWallpaper,
       setActiveWallpaper,
+      applyWallpaperToWindowsDesktop,
       updateWallpaperSettings,
       applyTheme,
       saveCustomTheme,
@@ -1089,7 +1146,7 @@ export function ScreenForgeProvider({ children }: { children: React.ReactNode })
       saveWidgetLayout, applyWidgetLayout, deleteWidgetLayout, restoreDefaultWidgets,
       addNote, updateNote, deleteNote, addTodo, toggleTodo, deleteTodo,
       addCalendarEvent, deleteCalendarEvent, addWallpaper, updateWallpaper,
-      deleteWallpaper, setActiveWallpaper, updateWallpaperSettings, applyTheme,
+      deleteWallpaper, setActiveWallpaper, applyWallpaperToWindowsDesktop, updateWallpaperSettings, applyTheme,
       saveCustomTheme, deleteCustomTheme, updateAnimation, applyAnimationPreset,
       updateDock, updateQuickPanel, updateDisplayEnhancer, updateColorStudio,
       updateFocusMode, refreshMonitors, addVirtualMonitor, toggleMonitorConnected,

@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('screenforge', {
   syncOrbOverlay: (config: unknown) => ipcRenderer.invoke('screenforge:sync-orb', config),
   syncClocksOverlay: (clocks: unknown) => ipcRenderer.invoke('screenforge:sync-clocks', clocks),
   syncWidgetsOverlay: (widgets: unknown) => ipcRenderer.invoke('screenforge:sync-widgets', widgets),
+  syncAnimationOverlay: (animation: unknown) => ipcRenderer.invoke('screenforge:sync-animation', animation),
+  applyDesktopWallpaper: (payload: { kind: string; src: string; name: string }) =>
+    ipcRenderer.invoke('screenforge:apply-wallpaper', payload),
   setClickThrough: (target: 'orb' | 'clocks' | 'widgets', enabled: boolean) =>
     ipcRenderer.invoke('screenforge:set-click-through', { target, enabled }),
   emergencyHideAll: (hidden: boolean) => ipcRenderer.invoke('screenforge:emergency-hide', Boolean(hidden)),
@@ -29,5 +32,25 @@ contextBridge.exposeInMainWorld('screenforge', {
     };
     ipcRenderer.on('screenforge:shortcut', listener);
     return () => ipcRenderer.removeListener('screenforge:shortcut', listener);
+  },
+  onOrbState: (cb: (config: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, config: unknown) => cb(config);
+    ipcRenderer.on('screenforge:orb-state', listener);
+    return () => ipcRenderer.removeListener('screenforge:orb-state', listener);
+  },
+  onClocksState: (cb: (clocks: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, clocks: unknown) => cb(clocks);
+    ipcRenderer.on('screenforge:clocks-state', listener);
+    return () => ipcRenderer.removeListener('screenforge:clocks-state', listener);
+  },
+  onWidgetsState: (cb: (widgets: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, widgets: unknown) => cb(widgets);
+    ipcRenderer.on('screenforge:widgets-state', listener);
+    return () => ipcRenderer.removeListener('screenforge:widgets-state', listener);
+  },
+  onAnimationState: (cb: (anim: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, anim: unknown) => cb(anim);
+    ipcRenderer.on('screenforge:animation-state', listener);
+    return () => ipcRenderer.removeListener('screenforge:animation-state', listener);
   },
 });

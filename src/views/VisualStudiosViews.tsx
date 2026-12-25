@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   Heart,
+  Monitor,
   Pause,
   Play,
   Plus,
@@ -31,13 +32,26 @@ export function WallpaperStudioView() {
     updateWallpaper,
     deleteWallpaper,
     setActiveWallpaper,
+    applyWallpaperToWindowsDesktop,
     updateWallpaperSettings,
   } = useScreenForge();
 
   const [collectionFilter, setCollectionFilter] = useState<string>('All');
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [desktopStatus, setDesktopStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [applyingDesktop, setApplyingDesktop] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const handleApplyToWindowsDesktop = async () => {
+    setApplyingDesktop(true);
+    try {
+      const res = await applyWallpaperToWindowsDesktop(activeWallpaper);
+      setDesktopStatus(res);
+    } finally {
+      setApplyingDesktop(false);
+    }
+  };
 
   const collections = ['All', 'Favorites', ...Array.from(new Set(state.wallpapers.map((w) => w.collection)))];
   const filtered = state.wallpapers.filter((w) => {
@@ -146,7 +160,16 @@ export function WallpaperStudioView() {
               <span className="mx-1.5">·</span>
               <span>{activeWallpaper.kind.toUpperCase()} · {activeWallpaper.sourceLabel}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={applyingDesktop}
+                onClick={handleApplyToWindowsDesktop}
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                {applyingDesktop ? 'Applying...' : 'Apply to Windows Desktop'}
+              </Button>
               <Button
                 size="sm"
                 variant="secondary"
@@ -165,6 +188,15 @@ export function WallpaperStudioView() {
               </Button>
             </div>
           </div>
+
+          {desktopStatus && (
+            <NoticeBanner
+              tone={desktopStatus.ok ? 'info' : 'warning'}
+              title={desktopStatus.ok ? 'Windows Desktop Updated' : 'Desktop Wallpaper Note'}
+            >
+              {desktopStatus.message}
+            </NoticeBanner>
+          )}
 
           <form onSubmit={handleUrlImport} className="flex flex-wrap gap-2 border-t border-[var(--sf-border)] pt-3">
             <input

@@ -37,6 +37,14 @@
     overflow-x: hidden;
   }
 
+  html.sf-overlay-mode,
+  html.sf-overlay-mode body,
+  html.sf-overlay-mode #root {
+    background: transparent !important;
+    background-color: transparent !important;
+    overflow: hidden !important;
+  }
+
   h1, h2, h3, .font-display {
     font-family: var(--sf-font-display);
     text-wrap: balance;

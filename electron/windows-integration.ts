@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { execFile } from 'child_process';
 import { app, BrowserWindow, screen } from 'electron';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
@@ -86,7 +88,7 @@ export function readOsMetricsSnapshot() {
     devicePixelRatio: primary.scaleFactor,
     notes: [
       'ScreenForge overlays use standard transparent, frameless Electron windows rather than modifying the native Windows desktop wallpaper layer (WorkerW).',
-      'Per-adapter GPU utilization and disk percentage require optional native Windows PDH/DXGI bindings.',
+      'Static image wallpapers apply directly to the Windows desktop using SystemParametersInfoW.',
     ],
   };
 }
@@ -102,6 +104,92 @@ export function configureWindowsLoginStartup(enabled: boolean): void {
   } catch {
     // non-fatal if policy blocks startup registration
   }
+}
+
+const ALLOWED_WALLPAPER_EXTS = new Set(['.jpg', '.jpeg', '.png', '.bmp']);
+
+/**
+ * Safely applies a static image wallpaper to the real Windows 10/11 desktop
+ * via SystemParametersInfoW. Uses execFile + environment variable so no user
+ * string is ever interpolated into PowerShell.
+ */
+export function applyWindowsWallpaper(payload: {
+  kind: string;
+  src: string;
+  name: string;
+}): Promise<{ ok: boolean; message: string }> {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') {
+      resolve({ ok: false, message: 'Native desktop wallpaper updates are only available on Windows.' });
+      return;
+    }
+
+    if (payload.kind !== 'image') {
+      resolve({
+        ok: false,
+        message: 'Live/video/GIF wallpapers run inside the ScreenForge stage; Windows native wallpaper supports static JPG/PNG/BMP images.',
+      });
+      return;
+    }
+
+    const rawSrc = payload.src.replace(/^\.\//, '');
+    const assetsRoot = path.resolve(__dirname, '..', 'dist', 'src', 'assets', 'images');
+    const resolvedCandidate = rawSrc.startsWith('src/assets/images/') || rawSrc.startsWith('/src/assets/images/')
+      ? path.resolve(__dirname, '..', 'dist', rawSrc.replace(/^\//, ''))
+      : null;
+
+    if (!resolvedCandidate || !resolvedCandidate.startsWith(assetsRoot + path.sep)) {
+      resolve({
+        ok: false,
+        message: 'Only bundled ScreenForge studio images can be applied directly right now. Use a JPG/PNG/BMP file.',
+      });
+      return;
+    }
+
+    const ext = path.extname(resolvedCandidate).toLowerCase();
+    if (!ALLOWED_WALLPAPER_EXTS.has(ext) || !fs.existsSync(resolvedCandidate)) {
+      resolve({ ok: false, message: 'Selected wallpaper image file could not be found on disk.' });
+      return;
+    }
+
+    // Copy out of app.asar (Windows SystemParametersInfoW requires a real filesystem path)
+    const wpDir = path.join(app.getPath('userData'), 'wallpapers');
+    const safeFileName = `active_wallpaper${ext}`;
+    const targetPath = path.join(wpDir, safeFileName);
+    try {
+      fs.mkdirSync(wpDir, { recursive: true });
+      fs.copyFileSync(resolvedCandidate, targetPath);
+    } catch {
+      resolve({ ok: false, message: 'Failed to copy wallpaper image into userData.' });
+      return;
+    }
+
+    const psScript = [
+      'Add-Type -TypeDefinition @"',
+      'using System.Runtime.InteropServices;',
+      'public class SfWallpaper {',
+      '  [DllImport("user32.dll", CharSet = CharSet.Unicode)]',
+      '  public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);',
+      '}',
+      '"@',
+      '$path = $env:SF_WALLPAPER_PATH',
+      'if (-not (Test-Path -LiteralPath $path)) { exit 1 }',
+      '[SfWallpaper]::SystemParametersInfo(20, 0, $path, 3) | Out-Null',
+    ].join('\n');
+
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      { env: { ...process.env, SF_WALLPAPER_PATH: targetPath }, windowsHide: true },
+      (err) => {
+        if (err) {
+          resolve({ ok: false, message: 'Windows rejected the wallpaper update request.' });
+        } else {
+          resolve({ ok: true, message: `Applied "${payload.name}" to your Windows desktop.` });
+        }
+      }
+    );
+  });
 }
 
 export function resolvePreloadPath(): string {
