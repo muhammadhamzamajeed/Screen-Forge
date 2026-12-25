@@ -8,7 +8,6 @@ files:
   - dist/**/*
   - dist-electron/**/*
   - package.json
-artifactName: "${productName}-${version}-${os}-${arch}.${ext}"
 win:
   target:
     - target: nsis
@@ -18,13 +17,17 @@ win:
       arch:
         - x64
 nsis:
+  artifactName: "ScreenForge-Setup-${version}-win-${arch}.${ext}"
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: ScreenForge
+portable:
+  artifactName: "ScreenForge-Portable-${version}-win-${arch}.${ext}"
 mac:
+  artifactName: "ScreenForge-${version}-mac-${arch}.${ext}"
   category: public.app-category.utilities
   target:
     - target: dmg
@@ -36,6 +39,7 @@ mac:
         - x64
         - arm64
 linux:
+  artifactName: "ScreenForge-${version}-linux-${arch}.${ext}"
   category: Utility
   target:
     - target: AppImage

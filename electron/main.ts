@@ -5,6 +5,7 @@
 
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, screen, Tray } from 'electron';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import { validateClickThroughPayload, validateOrbOverlayPayload } from './ipc-validation';
 import { OverlayManager } from './overlay-manager';
 import { AtomicJsonStore } from './persistence';
@@ -19,7 +20,7 @@ import {
 const isDev = process.env.NODE_ENV === 'development';
 const rendererUrl = isDev
   ? 'http://localhost:3000'
-  : `file://${path.join(__dirname, '..', 'dist', 'index.html')}`;
+  : pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href;
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -34,6 +35,7 @@ function createMainWindow(): void {
     minHeight: 680,
     backgroundColor: '#0B0E14',
     title: 'ScreenForge',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: resolvePreloadPath(),
       contextIsolation: true,
